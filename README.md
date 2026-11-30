@@ -2,20 +2,20 @@
 
 Distributed Shop là dự án cá nhân do **một người phát triển với sự hỗ trợ của Codex**, phục vụ học Backend Java, hệ phân tán và xây dựng portfolio. Hệ thống bán hàng theo kiến trúc microservices hướng tới khả năng mở rộng và chịu lỗi, tập trung vào Saga, cạnh tranh tồn kho, thanh toán idempotent và phục hồi khi dịch vụ gặp sự cố.
 
-**Trạng thái hiện tại:** đã có cấu trúc, thiết kế và hạ tầng Docker Compose chỉ cho MySQL, bốn database/user tách biệt. Chưa có bảng nghiệp vụ, seed sản phẩm, Spring Boot application, logic nghiệp vụ hoặc Maven Wrapper; RabbitMQ/Redis/Monitoring vẫn là kế hoạch.
+**Trạng thái hiện tại:** đã có MySQL và Product Service với Maven Wrapper, Flyway schema/seed năm sản phẩm, ba API catalog/price-quotes, xác thực demo và kiểm thử. Inventory, Order, Payment, Gateway, RabbitMQ/Redis/Monitoring chưa được triển khai; chưa phải luồng đặt hàng end-to-end.
 
 ## Công nghệ dự kiến
 
 | Nhóm | Công nghệ |
 | --- | --- |
-| Backend | Java 21, Spring Boot, Spring Cloud Gateway, REST API |
-| Build | Maven Wrapper, phiên bản/BOM sẽ chốt khi khởi tạo ứng dụng |
+| Backend | Java 21, Spring Boot 4.1.3, REST API; Spring Cloud Gateway ở bước sau |
+| Build | Maven Wrapper 3.3.4, Maven 3.9.16 |
 | Dữ liệu và messaging | MySQL, RabbitMQ, Redis |
 | Hạ tầng | Docker Compose, Git |
 | Kiểm thử và quan sát | JMeter, Prometheus, Grafana |
 | Frontend | HTML, CSS và JavaScript thuần, chưa dùng framework |
 
-Phiên bản Spring Boot và Spring Cloud sẽ được kiểm tra tương thích Java 21 và chọn bản ổn định ở nhiệm vụ khởi tạo ứng dụng. Framework chưa được chốt; riêng MySQL đã pin Docker Official Image `mysql:8.4.13.1` trong dòng 8.4 LTS.
+Đã xác minh Java 21 với Spring Boot 4.1.3 và train Spring Cloud 2025.1.2 dự kiến cho Gateway; Product chưa thêm dependency Cloud. Quyết định và nguồn kiểm chứng tại [java-platform.md](docs/architecture/java-platform.md). MySQL giữ image `mysql:8.4.13.1` trong dòng 8.4 LTS.
 
 ## Cấu trúc monorepo
 
@@ -79,7 +79,7 @@ Idempotency, transaction cục bộ, đối soát, tombstone chặn yêu cầu �
 | Prometheus | 9090 |
 | Grafana | 3001 (host), dự kiến ánh xạ tới 3000 trong container |
 
-MySQL đã được cấu hình bind `127.0.0.1:${MYSQL_PORT:-3306}`; các thành phần còn lại mới là quy ước port. Container giao tiếp qua tên dịch vụ và port nội bộ. Khi tăng số replica, mỗi container có thể dùng cùng port nội bộ; không ánh xạ tất cả replica vào cùng một host port.
+MySQL bind `127.0.0.1:${MYSQL_PORT:-3306}`, Product bind `127.0.0.1:${PRODUCT_PORT:-8082}` cho debug; các thành phần khác mới là quy ước port. Container giao tiếp qua tên dịch vụ và port nội bộ. Khi tăng số replica, mỗi container có thể dùng cùng port nội bộ; không ánh xạ tất cả replica vào cùng một host port.
 
 Thiết kế giai đoạn đầu, kiến trúc mục tiêu, luồng Saga và các giới hạn chịu lỗi được mô tả tại [system-architecture.md](docs/architecture/system-architecture.md).
 
@@ -102,7 +102,7 @@ Thiết kế giai đoạn đầu, kiến trúc mục tiêu, luồng Saga và cá
 
 Chi tiết phụ thuộc và tiêu chí đạt tại [implementation-roadmap.md](docs/architecture/implementation-roadmap.md). Order ở bước 5 kiểm thử bằng test double đúng contract trước khi tích hợp Payment thật ở bước 6; chỉ có demo đầy đủ qua Gateway ở bước 7. Outbox/Inbox tối thiểu cần có khi bật luồng RabbitMQ ở bước 8 để giữ bảo đảm lưu bền; bước 11 hoàn thiện và tối ưu. Không dùng một bước đã đạt để tuyên bố toàn bộ contract hoàn thành. Feature chưa hỗ trợ phải ghi rõ và không nhận rồi xử lý sai.
 
-Bộ phiên bản ứng dụng tương thích Java 21 và Maven Wrapper/migration sẽ được chốt ở bước khởi tạo ứng dụng. Nhiệm vụ hạ tầng hiện tại chỉ pin/pull MySQL, chưa tải dependency Maven hoặc khởi tạo Spring Boot.
+Bộ phiên bản dùng chung đã được ghi lại, Product đã dùng Maven Wrapper và Flyway. Các service tiếp theo triển khai tuần tự theo roadmap, không coi việc Product chạy được là đã hoàn thành các phụ thuộc đặt hàng.
 
 ## Cấu hình demo và dữ liệu mẫu
 
@@ -125,7 +125,21 @@ docker compose --project-name distributed-shop ps
 
 Script chỉ tạo `.env` nếu chưa có, sinh credential ngẫu nhiên và không in giá trị. `.env` phải được Git bỏ qua; không commit hoặc dán nội dung file vào báo cáo. Nếu port 3306 bận, đổi MYSQL_PORT trong `.env`, không dừng container khác. Named volume giữ dữ liệu qua stop/restart; không xóa volume khi chưa xác nhận mất dữ liệu.
 
-Chạy kiểm tra đăng nhập, quyền chéo và persistence bằng `infrastructure/mysql/Verify-MySql.ps1 -Restart`. Hướng dẫn đầy đủ về cấu hình, kết nối, init lần đầu, kiểm thử và reset tại [infrastructure/mysql/README.md](infrastructure/mysql/README.md). Chưa có lệnh chạy ứng dụng Spring Boot hoặc seed nghiệp vụ.
+Chạy kiểm tra đăng nhập, quyền chéo và persistence bằng `infrastructure/mysql/Verify-MySql.ps1 -Restart`. Hướng dẫn cấu hình, kết nối, init lần đầu và reset tại [infrastructure/mysql/README.md](infrastructure/mysql/README.md). Script MySQL chỉ dọn bảng probe của nó, không reset Product đã migrate.
+
+## Chạy và kiểm thử Product Service
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\product-service\Initialize-DemoConfig.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\product-service\Test-Product.ps1
+docker compose --project-name distributed-shop build product-service
+docker compose --project-name distributed-shop up -d --wait --wait-timeout 180 product-service
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\product-service\Smoke-Product.ps1 -Restart
+```
+
+Unit/Integration Test dùng MySQL tmpfs riêng, không reset bộ seed demo hoặc xóa volume hiện có. Flyway V1/V2 tạo schema và năm sản phẩm chỉ trong product_db bằng product_user; không có dữ liệu tồn kho. `.env` chỉ được bổ sung key thiếu, không ghi đè password; token/digest không in ra báo cáo. Container Product chỉ nhận digest, dùng runtime non-root, readiness Actuator và giới hạn mặc định 512 MiB RAM.
+
+Hướng dẫn source/config/API, kiểm thử và các giới hạn tại [product-service/README.md](product-service/README.md). Gateway chưa có nên API chỉ được gọi trực tiếp qua loopback cho demo/test; API nội bộ vẫn yêu cầu service:order và không được mặc định công khai khi thêm Gateway.
 
 ## Kiểm thử và bảo mật
 

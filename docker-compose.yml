@@ -54,6 +54,46 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  product-service:
+    image: distributed-shop/product-service:0.1.0
+    build:
+      context: ./product-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PRODUCT_DB_HOST: mysql
+      PRODUCT_DB_PORT: "3306"
+      PRODUCT_DB_PASSWORD: ${PRODUCT_DB_PASSWORD:?Set PRODUCT_DB_PASSWORD in the local .env}
+      # Empty digests let MySQL-only commands work; Product itself fails closed on startup.
+      DEMO_CUSTOMER_A_TOKEN_SHA256: ${DEMO_CUSTOMER_A_TOKEN_SHA256:-}
+      DEMO_CUSTOMER_B_TOKEN_SHA256: ${DEMO_CUSTOMER_B_TOKEN_SHA256:-}
+      ORDER_TO_PRODUCT_TOKEN_SHA256: ${ORDER_TO_PRODUCT_TOKEN_SHA256:-}
+      HTTP_CONNECT_TIMEOUT_SECONDS: ${HTTP_CONNECT_TIMEOUT_SECONDS:-1}
+      HTTP_REQUEST_TIMEOUT_SECONDS: ${HTTP_REQUEST_TIMEOUT_SECONDS:-3}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+    ports:
+      - "127.0.0.1:${PRODUCT_PORT:-8082}:8082"
+    networks:
+      - backend
+    cpus: ${PRODUCT_CPUS:-1.0}
+    mem_limit: ${PRODUCT_MEMORY_LIMIT:-512m}
+    pids_limit: 128
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8082/actuator/health/readiness"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   mysql_data:
     name: distributed-shop_mysql_data

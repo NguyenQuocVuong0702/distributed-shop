@@ -1,0 +1,16 @@
+**
+!.mvn/
+!.mvn/**
+!mvnw
+!pom.xml
+!src/
+!src/main/
+!src/main/**
+!Dockerfile
+# Never allow secrets through an otherwise permitted source/wrapper directory.
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/application-local.*
+**/application-secrets.*
