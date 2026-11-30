@@ -2,7 +2,7 @@
 
 Distributed Shop là dự án cá nhân do **một người phát triển với sự hỗ trợ của Codex**, phục vụ học Backend Java, hệ phân tán và xây dựng portfolio. Hệ thống bán hàng theo kiến trúc microservices hướng tới khả năng mở rộng và chịu lỗi, tập trung vào Saga, cạnh tranh tồn kho, thanh toán idempotent và phục hồi khi dịch vụ gặp sự cố.
 
-**Trạng thái hiện tại:** đã có MySQL và Product Service với Maven Wrapper, Flyway schema/seed năm sản phẩm, ba API catalog/price-quotes, xác thực demo và kiểm thử. Inventory, Order, Payment, Gateway, RabbitMQ/Redis/Monitoring chưa được triển khai; chưa phải luồng đặt hàng end-to-end.
+**Trạng thái hiện tại:** đã có MySQL, Product, Inventory và Order baseline REST với migration, xác thực demo và kiểm thử. Inventory đã kiểm thử 100 reserve đồng thời trên tồn 10. Order có snapshot giá, API, điều phối lưu bền và callback inbox; runtime giữ gate nhận đơn mới đóng cho tới khi Payment sẵn sàng. Các luồng Order tích hợp Product/Inventory thật được kiểm thử với Payment test double riêng. Payment, Gateway, RabbitMQ/Redis/Monitoring chưa được triển khai; chưa phải luồng đặt hàng end-to-end đủ bốn service.
 
 ## Công nghệ dự kiến
 
@@ -140,6 +140,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\product-service\Smoke-
 Unit/Integration Test dùng MySQL tmpfs riêng, không reset bộ seed demo hoặc xóa volume hiện có. Flyway V1/V2 tạo schema và năm sản phẩm chỉ trong product_db bằng product_user; không có dữ liệu tồn kho. `.env` chỉ được bổ sung key thiếu, không ghi đè password; token/digest không in ra báo cáo. Container Product chỉ nhận digest, dùng runtime non-root, readiness Actuator và giới hạn mặc định 512 MiB RAM.
 
 Hướng dẫn source/config/API, kiểm thử và các giới hạn tại [product-service/README.md](product-service/README.md). Gateway chưa có nên API chỉ được gọi trực tiếp qua loopback cho demo/test; API nội bộ vẫn yêu cầu service:order và không được mặc định công khai khi thêm Gateway.
+
+Inventory dùng cùng nền tảng Product, database `inventory_db/inventory_user`, port debug loopback 8083. Chạy helper `inventory-service/Initialize-DemoConfig.ps1`, kiểm thử bằng `inventory-service/Test-Inventory.ps1`, rồi `docker compose -p distributed-shop up -d --build --wait inventory-service`. Hướng dẫn API, bảo vệ tồn kho và smoke test không thay seed tại [inventory-service/README.md](inventory-service/README.md).
+
+Order dùng `order_db/order_user`, port loopback 8081. Chạy `order-service/Initialize-DemoConfig.ps1`, `order-service/Test-Order.ps1`, rồi `docker compose -p distributed-shop up -d --build --wait order-service`. Mặc định `ORDER_ACCEPT_NEW_ORDERS=false` theo gate roadmap khi chưa có Payment; không tạo thanh toán giả trong runtime. Cách kiểm thử với Product/Inventory thật, phục hồi, API và phần còn thiếu tại [order-service/README.md](order-service/README.md).
 
 ## Kiểm thử và bảo mật
 

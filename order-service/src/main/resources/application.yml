@@ -1,0 +1,49 @@
+server:
+  port: 8081
+  error:
+    include-message: never
+    include-stacktrace: never
+spring:
+  application:
+    name: order-service
+  datasource:
+    url: jdbc:mysql://${ORDER_DB_HOST:127.0.0.1}:${ORDER_DB_PORT:3306}/order_db?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=${HTTP_CONNECT_TIMEOUT_SECONDS:1}000&socketTimeout=${HTTP_REQUEST_TIMEOUT_SECONDS:3}000
+    username: order_user
+    password: ${ORDER_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 3000
+      connection-init-sql: SET SESSION innodb_lock_wait_timeout=2
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+      hibernate.jdbc.fetch_size: 50
+  flyway:
+    enabled: true
+    clean-disabled: true
+    baseline-on-migrate: false
+  main:
+    banner-mode: 'off'
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+logging:
+  pattern:
+    level: '%5p [correlationId=%X{correlationId:-}]'
+  level:
+    org.springframework.security: WARN
+    org.hibernate.SQL: OFF
