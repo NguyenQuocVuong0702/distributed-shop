@@ -1,0 +1,2 @@
+# Script init phải dùng LF để Bash trong Linux container đọc được trên Windows.
+*.sh text eol=lf
