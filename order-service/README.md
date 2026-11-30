@@ -1,6 +1,6 @@
 # Order Service — baseline REST
 
-Java 21, Spring Boot 4.1.3, Maven 3.9.16/Wrapper 3.3.4; port 8081, package `com.distributedshop.order`. Tái sử dụng nền tảng Product/Inventory; chỉ dùng `order_db/order_user`, Flyway V1 và Hibernate validate. Không có RabbitMQ hoặc Payment runtime/test double trong Docker image.
+Java 21, Spring Boot 4.1.3, Maven 3.9.16/Wrapper 3.3.4; port 8081, package `com.distributedshop.order`. Tái sử dụng nền tảng Product/Inventory; chỉ dùng `order_db/order_user`, Flyway V1 và Hibernate validate. Payment chạy service riêng; Order image không chứa test double hoặc RabbitMQ.
 
 ## Chạy và kiểm thử
 
@@ -14,7 +14,7 @@ docker compose -p distributed-shop up -d --wait --wait-timeout 180 order-service
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\order-service\Smoke-Order.ps1 -Restart
 ```
 
-**Gate runtime mặc định `ORDER_ACCEPT_NEW_ORDERS=false`:** POST tạo đơn mới trả 503 SERVICE_UNAVAILABLE trước quote/reserve, không lưu đơn hay kết quả 503 vĩnh viễn. Đây là gate trước khi nhận việc theo [roadmap bước 5](../docs/architecture/implementation-roadmap.md); chưa bật demo nhận đơn khi Payment chưa triển khai. Các đơn/ý định đã có vẫn được worker phục hồi, và replay đã hoàn tất vẫn hoạt động. Chỉ mở gate sau khi có Payment thật và bằng chứng tích hợp; không có chế độ giả APPROVE trong runtime.
+**Gate mặc định `ORDER_ACCEPT_NEW_ORDERS=false`:** khi đóng, POST tạo đơn mới trả 503 SERVICE_UNAVAILABLE trước quote/reserve, không lưu đơn hay kết quả 503 vĩnh viễn. Các đơn/ý định đã có vẫn được worker phục hồi và replay đã hoàn tất vẫn hoạt động. Nhiệm vụ 08 đã triển khai Payment, kiểm thử bốn service thật và mở gate trong .env cục bộ sau khi test đạt/Payment healthy. Cấu hình mẫu vẫn đóng gate cho môi trường mới; chỉ bật sau kiểm chứng, không có chế độ giả APPROVE trong runtime.
 
 Test-Order.ps1 chạy Maven `verify` với MySQL Order tmpfs riêng, credential ngẫu nhiên. Bộ test gọi **Product/Inventory thật đang chạy** qua proxy chỉ dùng để chèn lỗi/mất response, với hai SKU UUID ngẫu nhiên riêng; test harness dùng đúng product_user/inventory_user để tạo/dọn fixture. Order application không nhận quyền truy cập database của peer. Payment test double nằm hoàn toàn trong `src/test`, kiểm tra payment-context qua HTTP và chỉ dùng cho kiểm thử.
 
@@ -24,7 +24,7 @@ Test dừng/đợi request đang bay, release hoặc return fixture qua Inventor
 
 | Endpoint | Quyền và kết quả |
 | --- | --- |
-| POST /api/v1/orders | CUSTOMER, key bắt buộc; 202 PENDING sau quote và commit; runtime hiện gate 503 |
+| POST /api/v1/orders | CUSTOMER, key bắt buộc; 202 PENDING sau quote và commit; 503 nếu gate đóng |
 | GET /api/v1/orders/{orderId} | CUSTOMER chủ đơn; 404 nếu thiếu hoặc thuộc người khác |
 | GET /api/v1/orders?page=0&size=20&status=CONFIRMED | Chỉ đơn của principal; status tùy chọn, createdAt DESC/orderId DESC |
 | POST /api/v1/orders/{orderId}/cancellations | Chủ đơn, key bắt buộc; 202 COMPENSATING hoặc no-op 200; 409 khi không được hủy |
@@ -41,7 +41,7 @@ API tạo đơn claim key bằng lease database ngắn, thả transaction trư�
 
 Worker claim lease lưu bền, lưu ý định/request/key theo action trước HTTP, xác minh owner/state khi nhận kết quả; không giữ transaction database qua HTTP. JSON action có thứ tự map key cố định và luôn dùng lại request/key đã lưu qua restart. Worker là tầng sở hữu retry; tắt retry kết nối và non-idempotent tự động của JDK theo [Java 21 HttpClient properties](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/module-summary.html). Deadline 3 giây bao gồm connect và đọc toàn bộ body; connect tối đa 1 giây.
 
-Retry mặc định 1/2/4 giây, sau đó đối soát chỉ đọc mỗi 5 giây; khi chưa có bằng chứng một POST đã đến nơi, không đổi key để thử action mới. Nghĩa vụ chưa rõ quá 900 giây chuyển MANUAL_REVIEW, giữ resumeState/ID/key/deadline. Không reset unresolvedSince khi đổi bước, retry hoặc restart. Callback có inbox unique eventId và payload hash, không trực tiếp gán kết quả thanh toán hoặc đảo trạng thái cuối.
+Retry mặc định 1/2/4 giây, sau đó lưu pha RECONCILE và đối soát mỗi 5 giây. Khi GET hiện tại cho thấy ý định chưa hoàn tất, phát lại đúng request/key đã lưu (reserve/charge/confirm hoặc closure/release/refund); không tạo action/key mới để tránh timeout. Đây là phục hồi ý định cũ sau lỗi, không thêm vòng retry ẩn trong HTTP client. Nghĩa vụ chưa rõ quá 900 giây chuyển MANUAL_REVIEW, giữ resumeState/ID/key/deadline và ngừng tự phát mutation. Không reset unresolvedSince khi đổi bước, retry hoặc restart. Callback có inbox unique eventId và payload hash, không trực tiếp gán kết quả thanh toán hoặc đảo trạng thái cuối.
 
 RESERVING đối soát Inventory theo order trước/sau POST, không dựa vào response replay cũ. Lưu CONFIRMING bằng CAS trước lệnh confirm; từ lúc đó khách không được hủy. Confirm timeout giữ CONFIRMING rồi GET Inventory, không refund song song với xuất kho chưa rõ kết quả.
 
@@ -53,7 +53,7 @@ Hủy lưu COMPENSATING và vô hiệu lease cũ. Worker dùng Payment closure v
 
 Các biến chính: ORDER_DB_HOST/PORT/PASSWORD; PRODUCT_SERVICE_URL, INVENTORY_SERVICE_URL, PAYMENT_SERVICE_URL; token/digest như common conventions; ORDER_ACCEPT_NEW_ORDERS; HTTP_CONNECT_TIMEOUT_SECONDS=1, HTTP_REQUEST_TIMEOUT_SECONDS=3, RETRY_BACKOFF_SECONDS=1,2,4, RECONCILIATION_INTERVAL_SECONDS=5, MANUAL_REVIEW_THRESHOLD_SECONDS=900. Worker interval ORDER_WORKER_INTERVAL_MILLIS=500; CPU/RAM Compose ORDER_CPUS=1, ORDER_MEMORY_LIMIT=512m, ORDER_PORT=8081. Actuator chỉ expose health/readiness/liveness tối thiểu.
 
-Chưa nghiệm thu với Payment thật, Gateway hoặc broker; các nhánh thanh toán thành công/thất bại/refund hiện chỉ có bằng chứng test double. Công cụ resume MANUAL_REVIEW/return có audit, fault test toàn hệ thống, scaling và messaging ở bước sau. Không tuyên bố hoàn thành toàn bộ contract hệ thống hoặc mở gate chỉ vì test double thành công.
+Nhiệm vụ 08 đã nghiệm thu baseline với Payment thật: APPROVE/DECLINE, late payment/expiry/cancellation, callback retry, ledger chống trùng và restart. Chạy [Test-Payment.ps1](../payment-service/Test-Payment.ps1) và [Verify-Baseline.ps1](../payment-service/Verify-Baseline.ps1) để có bằng chứng bốn service thật; Test-Order.ps1 vẫn là regression cục bộ có Payment double. Chưa có Gateway/broker; công cụ resume MANUAL_REVIEW/return có audit, scaling và messaging ở bước sau. Smoke-Order.ps1 không tạo đơn trên seed khi gate mở.
 
 ## Nghiệm thu nhiệm vụ 07
 

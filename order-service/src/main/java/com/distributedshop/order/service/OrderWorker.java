@@ -67,7 +67,6 @@ public class OrderWorker {
         Header order = job.order();
         Reservation reservation = peers.reservation(order.id(), order.correlation());
         if (reservation == null) {
-            requireMutationBudget(job);
             var body = Map.of("orderId", order.id(), "items", items(order));
             Reply result = action(job, false, "RESERVE", "/internal/v1/inventory/reservations", body);
             if (result.status() >= 400 && !Set.of("INSUFFICIENT_STOCK", "RESERVATION_CLOSED").contains(PeerClient.code(result))) PeerClient.requireSuccess(result);
@@ -92,7 +91,6 @@ public class OrderWorker {
         }
         Payment payment = peers.payment(order.id(), order.correlation());
         if (payment == null) {
-            requireMutationBudget(job);
             Reply result = action(job, true, "CHARGE", "/internal/v1/payments", Map.of("orderId", order.id(),
                     "reservationId", order.reservationId(), "expectedAmount", order.total(), "currency", "VND"));
             if (result.status() >= 400 && !Set.of("PAYMENT_CLOSED", "ORDER_NOT_PAYABLE").contains(PeerClient.code(result))) PeerClient.requireSuccess(result);
@@ -116,7 +114,6 @@ public class OrderWorker {
         Reservation reservation = peers.reservation(order.id(), order.correlation());
         verifyReservation(order, reservation, false);
         if (reservation.status().equals("ACTIVE")) {
-            requireMutationBudget(job);
             Reply reply = action(job, false, "CONFIRM", "/internal/v1/inventory/reservations/" + order.reservationId() + "/confirm", Map.of("orderId", order.id()));
             if (reply.status() >= 400 && !Set.of("RESERVATION_EXPIRED", "RESERVATION_STATE_CONFLICT").contains(PeerClient.code(reply))) PeerClient.requireSuccess(reply);
             reservation = peers.reservation(order.id(), order.correlation());
@@ -134,7 +131,8 @@ public class OrderWorker {
         Reservation reservation = null;
         Failure problem = null;
         try {
-            if (mutationBudget(job)) {
+            Payment observed = mutationBudget(job) ? null : peers.payment(order.id(), order.correlation());
+            if (observed == null || !observed.closureRequested()) {
                 PeerClient.requireSuccess(action(job, true, "CLOSE", "/internal/v1/payments/closures",
                         Map.of("orderId", order.id(), "reason", "ORDER_COMPENSATION")));
             }
@@ -145,7 +143,8 @@ public class OrderWorker {
         } catch (Failure failure) { problem = failure; }
         // An unavailable Payment must not prevent releasing stock; it does prevent CANCELLED.
         try {
-            if (mutationBudget(job)) {
+            Reservation observed = mutationBudget(job) ? null : peers.reservation(order.id(), order.correlation());
+            if (observed == null || observed.status().equals("ACTIVE")) {
                 Reply released = action(job, false, "RELEASE", "/internal/v1/inventory/reservations/by-order/" + order.id() + "/release",
                         Map.of("reason", "ORDER_COMPENSATION"));
                 if (released.status() >= 400 && !PeerClient.code(released).equals("RESERVATION_STATE_CONFLICT")) PeerClient.requireSuccess(released);
@@ -158,7 +157,6 @@ public class OrderWorker {
         } catch (Failure failure) { if (problem == null || !failure.retryable) problem = failure; }
         if (problem != null) throw problem;
         if (payment.status().equals("SUCCEEDED")) {
-            requireMutationBudget(job);
             PeerClient.requireSuccess(action(job, true, "REFUND", "/internal/v1/payments/" + payment.paymentId() + "/refunds",
                     Map.of("orderId", order.id(), "reason", "ORDER_COMPENSATION")));
             payment = peers.payment(order.id(), order.correlation());
@@ -210,7 +208,8 @@ public class OrderWorker {
                 if (current.state() == OrderState.PAYMENT_PENDING) current = repository.change(current, OrderState.PAYMENT_UNKNOWN, null, null, false, null);
                 int attempts = Math.addExact(progress.attempts(), 1);
                 long delay = attempts <= settings.retryBackoff.size() ? settings.retryBackoff.get(attempts - 1) : settings.reconciliationSeconds;
-                repository.schedule(current.id(), phase(current.state()), attempts, repository.now().plusSeconds(Math.max(delay, failure.retryAfter)), failure.code, false);
+                String nextPhase = attempts > settings.retryBackoff.size() ? "RECONCILE_" + phase(current.state()) : phase(current.state());
+                repository.schedule(current.id(), nextPhase, attempts, repository.now().plusSeconds(Math.max(delay, failure.retryAfter)), failure.code, false);
                 return null;
             });
         } catch (StaleWork ignored) { }
@@ -248,7 +247,6 @@ public class OrderWorker {
     }
     private static boolean validId(String id) { return id != null && id.matches(UuidValue.PATTERN); }
     private boolean mutationBudget(Job job) { return job.progress().attempts() <= settings.retryBackoff.size(); }
-    private void requireMutationBudget(Job job) { if (!mutationBudget(job)) throw new Failure("RECONCILIATION_PENDING", true, 0); }
     private static boolean dueManual(Progress progress, Instant now) { return progress.manualAt() != null && !now.isBefore(progress.manualAt()); }
     private static String phase(OrderState state) {
         return switch (state) {

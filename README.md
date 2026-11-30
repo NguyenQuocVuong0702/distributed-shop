@@ -2,7 +2,7 @@
 
 Distributed Shop là dự án cá nhân do **một người phát triển với sự hỗ trợ của Codex**, phục vụ học Backend Java, hệ phân tán và xây dựng portfolio. Hệ thống bán hàng theo kiến trúc microservices hướng tới khả năng mở rộng và chịu lỗi, tập trung vào Saga, cạnh tranh tồn kho, thanh toán idempotent và phục hồi khi dịch vụ gặp sự cố.
 
-**Trạng thái hiện tại:** đã có MySQL, Product, Inventory và Order baseline REST với migration, xác thực demo và kiểm thử. Inventory đã kiểm thử 100 reserve đồng thời trên tồn 10. Order có snapshot giá, API, điều phối lưu bền và callback inbox; runtime giữ gate nhận đơn mới đóng cho tới khi Payment sẵn sàng. Các luồng Order tích hợp Product/Inventory thật được kiểm thử với Payment test double riêng. Payment, Gateway, RabbitMQ/Redis/Monitoring chưa được triển khai; chưa phải luồng đặt hàng end-to-end đủ bốn service.
+**Trạng thái hiện tại:** đã có MySQL và cả bốn service Product, Inventory, Order, Payment baseline REST với migration, xác thực demo và điều phối lưu bền. Payment chỉ mô phỏng; có ledger chống trùng, callback/retry, closure/refund và phục hồi. Đã kiểm thử bốn service thật; gate nhận đơn chỉ mở sau khi Payment healthy và kiểm chứng tích hợp đạt. Gateway, Frontend, RabbitMQ/Redis/Monitoring chưa được triển khai; các lời gọi demo hiện qua loopback trực tiếp.
 
 ## Công nghệ dự kiến
 
@@ -143,7 +143,7 @@ Hướng dẫn source/config/API, kiểm thử và các giới hạn tại [prod
 
 Inventory dùng cùng nền tảng Product, database `inventory_db/inventory_user`, port debug loopback 8083. Chạy helper `inventory-service/Initialize-DemoConfig.ps1`, kiểm thử bằng `inventory-service/Test-Inventory.ps1`, rồi `docker compose -p distributed-shop up -d --build --wait inventory-service`. Hướng dẫn API, bảo vệ tồn kho và smoke test không thay seed tại [inventory-service/README.md](inventory-service/README.md).
 
-Order dùng `order_db/order_user`, port loopback 8081. Chạy `order-service/Initialize-DemoConfig.ps1`, `order-service/Test-Order.ps1`, rồi `docker compose -p distributed-shop up -d --build --wait order-service`. Mặc định `ORDER_ACCEPT_NEW_ORDERS=false` theo gate roadmap khi chưa có Payment; không tạo thanh toán giả trong runtime. Cách kiểm thử với Product/Inventory thật, phục hồi, API và phần còn thiếu tại [order-service/README.md](order-service/README.md).
+Order dùng `order_db/order_user`, port loopback 8081; Payment dùng `payment_db/payment_user`, port loopback 8084. Cấu hình mẫu vẫn giữ `ORDER_ACCEPT_NEW_ORDERS=false`; chỉ bật sau khi Payment healthy và test tích hợp đạt. Chạy `payment-service/Initialize-DemoConfig.ps1`, `payment-service/Test-Payment.ps1`, build/start Payment rồi Order; nghiệm thu bằng `payment-service/Verify-Baseline.ps1 -RestartPayment`. Test dùng SKU riêng, không đổi seed hoặc xóa volume. Hướng dẫn tại [Order README](order-service/README.md) và [Payment README](payment-service/README.md). Test-Order.ps1 vẫn là regression cục bộ có double; Test-Payment.ps1/Verify-Baseline.ps1 cung cấp bằng chứng bốn service thật.
 
 ## Kiểm thử và bảo mật
 

@@ -39,7 +39,12 @@ try {
     $null=Request 'GET' ('/api/v1/orders/'+$missing) '' 404
     $null=Request 'GET' '/api/v1/orders' '' 401 $false
     $null=Request 'GET' ('/internal/v1/orders/'+$missing+'/payment-context') '' 403
-    $null=Request 'POST' '/api/v1/orders' '{"items":[{"productId":"22222222-2222-4222-8222-222222222222","quantity":1}]}' 503
+    $gate=if($env:ORDER_ACCEPT_NEW_ORDERS){$env:ORDER_ACCEPT_NEW_ORDERS}else{$config['ORDER_ACCEPT_NEW_ORDERS']}
+    if($gate -ne 'true') {
+        $null=Request 'POST' '/api/v1/orders' '{"items":[{"productId":"22222222-2222-4222-8222-222222222222","quantity":1}]}' 503
+    } else {
+        Write-Output 'Create gate is open; use payment-service/Verify-Baseline.ps1 for mutation tests on isolated fixture SKUs.'
+    }
     $null=Request 'POST' '/api/v1/orders' '{"items":[],"totalAmount":1}' 400
     if($Restart) {
         $peersBefore=@(& docker @compose ps -q mysql product-service inventory-service) -join '|'
@@ -53,7 +58,9 @@ try {
         }while(-not $ready -and [DateTime]::UtcNow -lt $deadline)
         if(-not $ready){throw 'Order readiness timeout.'}
         $after=Request 'GET' '/api/v1/orders' '' 200
-        if($before -cne $after){throw 'Order list changed across restart; investigate.'}
+        $beforeIds=@((ConvertFrom-Json -InputObject $before).data | ForEach-Object orderId) -join '|'
+        $afterIds=@((ConvertFrom-Json -InputObject $after).data | ForEach-Object orderId) -join '|'
+        if($beforeIds -cne $afterIds){throw 'Order identities changed across restart; stop concurrent clients and investigate.'}
         $peersAfter=@(& docker @compose ps -q mysql product-service inventory-service) -join '|'
         if($peersBefore -cne $peersAfter){throw 'An existing peer container unexpectedly changed.'}
     }
