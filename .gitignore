@@ -1,0 +1,109 @@
+# Java / Maven: keep source, Maven Wrapper scripts and wrapper configuration
+**/target/
+*.class
+*.war
+*.ear
+*.jar
+!**/.mvn/wrapper/maven-wrapper.jar
+.m2/
+**/dependency-reduced-pom.xml
+**/pom.xml.versionsBackup
+**/pom.xml.releaseBackup
+**/release.properties
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# IntelliJ IDEA / Eclipse / NetBeans
+.idea/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+.factorypath
+nbproject/private/
+
+# VS Code: allow reviewed, shared configuration
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+*.code-workspace
+.history/
+
+# Windows / macOS / editor temporary files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+*.swp
+*.swo
+*~
+*.bak
+*.tmp
+
+# Environment files and local application secrets
+.env
+.env.*
+*.env
+*.env.*
+!.env.example
+!.env.sample
+!**/.env.example
+!**/.env.sample
+**/application-local.properties
+**/application-local.yml
+**/application-local.yaml
+**/application-secrets.properties
+**/application-secrets.yml
+**/application-secrets.yaml
+.aws/
+secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Docker: local overrides, runtime data, volumes and exports
+compose.override.yml
+compose.override.yaml
+docker-compose.override.yml
+docker-compose.override.yaml
+.docker/
+**/docker-data/
+**/docker-volumes/
+/infrastructure/data/
+/infrastructure/volumes/
+/monitoring/data/
+*.tar
+*.tar.gz
+
+# Logs, generated test results and coverage
+*.log
+logs/
+coverage/
+*.jtl
+**/jmeter-results/
+**/jmeter-report/
+/tests/results/
+
+# Frontend dependencies and generated output
+node_modules/
+dist/
+build/
+.next/
+.nuxt/
+.cache/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-store/
+
+# Keep versioned manifests, lockfiles, Compose files and Dockerfiles
+# .gitignore does not filter Docker build contexts; add .dockerignore with Dockerfiles.
